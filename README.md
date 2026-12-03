@@ -290,7 +290,8 @@ as a Foundry module):
 https://thefehr.github.io/ttrpg-prints/designs/card_box/preview/preview.html?player=Esha&action=45&bonus=4&reaction=1&special=2&passive=21
 ```
 
-`thickness` (mm per card as the player has it, default 0.65 for a sleeved card) changes the
-auto-pick; `left_k` and `right_k` (0 to 16) pick the grooves by hand.
+`thickness` (mm per card as the player has it, default 0.65 for a sleeved card), `dividers`
+(tabbed dividers per compartment, default 3) and `slack` (mm of play per compartment, default 3)
+change the auto-pick; `left_k` and `right_k` (0 to 16) pick the grooves by hand.
 `node designs/card_box/preview/plan.test.mjs` checks the sizing rules.
 
