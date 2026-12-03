@@ -13,12 +13,16 @@ export const K_AUTO_MAX = 16; // the last groove of the box
 // o: { card: mm per card as the player has them, dividers: tabbed dividers per compartment, slack: mm of play }
 const need = (n, o = {}) => n * (o.card ?? CARD) + (o.dividers ?? DIVIDERS) * DIV + (o.slack ?? SLACK);
 
-// front, back: card counts. Returns the groove and what it leaves in each compartment.
+// front, back: card counts. Picks the groove that leaves the most room, in cards, in the
+// tighter of the two compartments, so neither one runs out first.
 export function planColumn(front, back, o = {}, kMax = K_AUTO_MAX) {
-  const nf = need(front, o), nb = need(back, o);
-  const ideal = nf + ((TOTAL - nf - nb) * nf) / (nf + nb);   // share spare room in proportion
-  const k = Math.max(0, Math.min(kMax, Math.round((ideal - FIRST) / PITCH)));
-  return columnAt(k, front, back, o);
+  let best = null;
+  for (let k = 0; k <= kMax; k++) {
+    const col = columnAt(k, front, back, o);
+    const room = Math.min(col.front_spare, col.back_spare);
+    if (!best || room > best.room) best = { room, col };
+  }
+  return best.col;
 }
 
 export function columnAt(k, front, back, o = {}) {
