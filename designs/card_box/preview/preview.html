@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Card Box — pieces per player</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.167.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.167.0/examples/jsm/",
+        "openscad-customizer-web": "https://cdn.jsdelivr.net/npm/openscad-customizer-web@0.3.0/dist/index.js",
+        "openscad-customizer-web/": "https://cdn.jsdelivr.net/npm/openscad-customizer-web@0.3.0/dist/",
+        "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js"
+      }
+    }
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --border:  #30363d;
+      --text:    #e6edf3;
+      --muted:   #8b949e;
+      --accent:  #58a6ff;
+      --mono:    'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+      --oscw-bg: var(--bg);
+      --oscw-surface: var(--surface);
+      --oscw-border: var(--border);
+      --oscw-text: var(--text);
+      --oscw-muted: var(--muted);
+      --oscw-accent: var(--accent);
+      --oscw-mono: var(--mono);
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 14px;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 15px; font-weight: 600; }
+    header p  { font-size: 12px; color: var(--muted); }
+    .gh-link  { margin-left: auto; font-size: 12px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+    .gh-link:hover { text-decoration: underline; }
+
+    main {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── Controls panel ──────────────────────────────────────────── */
+    .controls {
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .mode-options { display: flex; flex-direction: column; gap: 6px; }
+    .mode-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.1s, border-color 0.1s;
+    }
+    .mode-option:hover { background: var(--surface); }
+    .mode-option.active { border-color: var(--accent); background: var(--surface); }
+    .mode-option input { margin-top: 3px; accent-color: var(--accent); }
+    .mode-option .mtitle { font-weight: 500; font-size: 13px; }
+    .mode-option .mdesc { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    #scad-form { min-height: 0; }
+
+    /* ── 3-D Viewer ──────────────────────────────────────────────── */
+    .viewer {
+      position: relative;
+      overflow: hidden;
+    }
+
+    #preview {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #debug-log {
+      display: none;
+      position: absolute;
+      top: 8px; left: 8px; right: 8px;
+      max-height: 140px;
+      overflow-y: auto;
+      background: rgba(0,0,0,0.78);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px 8px 6px 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #adbac7;
+      pointer-events: none;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    #btn-copy-log {
+      position: absolute;
+      top: 12px; right: 12px;
+      pointer-events: all;
+      background: var(--border);
+      color: var(--text);
+      border: none;
+      border-radius: 4px;
+      padding: 2px 8px;
+      font-size: 10px;
+      font-family: var(--mono);
+      cursor: pointer;
+      z-index: 1;
+      transition: background 0.1s, color 0.1s;
+    }
+    #btn-copy-log:hover { background: var(--accent); color: #0d1117; }
+
+    .viewer-footer {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      padding: 14px 16px 12px;
+      background: linear-gradient(transparent, rgba(13,17,23,0.85) 40%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    #status {
+      font-size: 12px;
+      color: var(--muted);
+      transition: color 0.15s;
+    }
+    #status.busy  { color: var(--accent); }
+    #status.error { color: #f85149; }
+    #status.ok    { color: #3fb950; }
+
+    #btn-download {
+      pointer-events: all;
+      background: var(--accent);
+      color: #0d1117;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    #btn-download:disabled { opacity: 0.35; cursor: not-allowed; }
+    #btn-download:not(:disabled):hover { background: #79c0ff; }
+  
+    /* ── card box additions ──────────────────────────────────────── */
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row label { flex: 1; font-size: 13px; }
+    .row input[type=number], .row select, input[type=text] {
+      width: 76px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px; font-size: 13px;
+    }
+    input[type=text] { width: 100%; }
+    .result { font-size: 12px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 10px; }
+    .result b { color: var(--accent); }
+    .result .warn { color: #f0883e; }
+    table.parts { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table.parts td { padding: 3px 4px; border-bottom: 1px solid var(--border); }
+    table.parts td.qty { color: var(--muted); width: 38px; text-align: right; }
+    table.parts a, table.parts button { color: var(--accent); background: none; border: none; cursor: pointer;
+      font-size: 12px; text-decoration: none; padding: 0; }
+    table.parts button:disabled { color: var(--muted); cursor: not-allowed; }
+    .note { font-size: 11px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
+    .note code { word-break: break-all; }
+    #btn-zip { background: var(--accent); color: #0d1117; border: none; border-radius: 6px; padding: 8px 12px;
+      font-size: 13px; font-weight: 600; cursor: pointer; }
+    #btn-zip:disabled { opacity: .4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Card Box</h1>
+  <p>Pieces per player, and the whole box</p>
+  <a class="gh-link" href="https://github.com/TheFehr/ttrpg-prints" target="_blank" rel="noopener">GitHub ↗</a>
+</header>
+
+<main>
+  <nav class="controls" id="controls-panel">
+    <div class="field">
+      <div class="field-label">Player</div>
+      <input type="text" id="player" placeholder="name (optional, used in file names)">
+    </div>
+
+    <div class="field">
+      <div class="field-label">Cards per trigger</div>
+      <div class="row"><label for="action">Action</label><input type="number" id="action" min="0" max="120" value="40"></div>
+      <div class="row"><label for="bonus">Bonus action</label><input type="number" id="bonus" min="0" max="120" value="5"></div>
+      <div class="row"><label for="reaction">Reaction</label><input type="number" id="reaction" min="0" max="120" value="3"></div>
+      <div class="row"><label for="special">Special</label><input type="number" id="special" min="0" max="120" value="3"></div>
+      <div class="row"><label for="passive">Passive</label><input type="number" id="passive" min="0" max="120" value="15"></div>
+      <div class="row"><label for="thickness">mm per card</label><input type="number" id="thickness" min="0.2" max="2" step="0.05" value="0.65"></div>
+      <div class="note">How thick one card is in its sleeve: 0.65 is an estimate for a folded card in a sleeve.
+        Stack ten and divide, or use a smaller number for cards without sleeves.</div>
+      <div class="row"><label for="dividers">Tabbed dividers per compartment</label>
+        <select id="dividers"><option>3</option><option>2</option><option>1</option><option>0</option></select></div>
+      <div class="row"><label for="slack">Play per compartment (mm)</label><input type="number" id="slack" min="0" max="15" step="0.5" value="3"></div>
+      <div class="note">Special and Passive share the "Other" compartment. Link here from Foundry with
+        <code>?player=Esha&amp;action=45&amp;bonus=4&amp;reaction=1&amp;special=2&amp;passive=21</code>.</div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">What the box will hold</div>
+      <div class="result" id="result">…</div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Dividers (leave on auto, or pick a groove 0–16)</div>
+      <div class="row"><label for="left_k">Left column (Action / Reaction)</label>
+        <select id="left_k"></select></div>
+      <div class="row"><label for="right_k">Right column (Bonus / Other)</label>
+        <select id="right_k"></select></div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Preview</div>
+      <div class="mode-options" id="view-options">
+        <label class="mode-option"><input type="radio" name="view" value="left_riser" checked>
+          <span><div class="mtitle">Left divider and riser</div></span></label>
+        <label class="mode-option"><input type="radio" name="view" value="right_riser">
+          <span><div class="mtitle">Right divider and riser</div></span></label>
+        <label class="mode-option"><input type="radio" name="view" value="tab_dividers">
+          <span><div class="mtitle">Tabbed dividers</div><div class="mdesc">One set; print four.</div></span></label>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-label">Pieces for this player</div>
+      <table class="parts" id="custom-parts">
+        <tr><td class="qty">1×</td><td>Left divider and riser</td><td><button id="dl-left_riser" disabled>download</button></td></tr>
+        <tr><td class="qty">1×</td><td>Right divider and riser</td><td><button id="dl-right_riser" disabled>download</button></td></tr>
+        <tr><td class="qty">4×</td><td>Tabbed dividers (optional)</td><td><button id="dl-tab_dividers" disabled>download</button></td></tr>
+      </table>
+    </div>
+
+    <div class="field">
+      <div class="field-label">The rest of the box (same for every player)</div>
+      <table class="parts" id="fixed-parts"></table>
+      <div class="note">PCTG, 0.2 mm layers, no supports, printed as downloaded. The lid halves are 252 mm long: no brim.
+        The clips print standing; use a brim.</div>
+    </div>
+
+    <button id="btn-zip" disabled>Download the whole box (.zip)</button>
+  </nav>
+
+  <div class="viewer">
+    <canvas id="preview"></canvas>
+    <div id="debug-log"></div>
+    <button id="btn-copy-log" style="display:none" title="Copy debug log">Copy</button>
+    <div class="viewer-footer">
+      <span id="status">Loading…</span>
+      <button id="btn-retry" style="display:none;pointer-events:all;margin-left:8px;background:#30363d;color:#e6edf3;border:none;border-radius:5px;padding:4px 10px;cursor:pointer">retry</button>
+      <button id="btn-download" disabled>⬇ Download this piece</button>
+    </div>
+  </div>
+</main>
+
+<script type="module">
+import { Viewer, offToTrianglePositions, trianglesToStl } from 'openscad-customizer-web';
+import { zipSync, strToU8 } from 'fflate';
+import { planBox, columnAt, K_AUTO_MAX } from './plan.mjs';
+
+const SCAD_URL = new URL('../riser_pieces.scad', import.meta.url).href;
+const SCAD_FS_PATH = '/designs/card_box/riser_pieces.scad';
+const WORKER_URL = new URL('./worker-shim.js', import.meta.url);
+
+// parts that are the same for every player, pre-rendered with desktop OpenSCAD (pregen/)
+const FIXED = [
+  ['base_left', 1, 'Base, left half'], ['base_right', 1, 'Base, right half'],
+  ['insert', 1, 'Insert frame'],
+  ['lid_left', 1, 'Lid, left half'], ['lid_right', 1, 'Lid, right half'],
+  ['clip', 4, 'Corner clip'], ['wall_strip', 2, 'Seam strip, walls'], ['top_strip', 1, 'Seam strip, lid top'],
+  ['slider_left', 1, 'Lock slider, left end'], ['slider_right', 1, 'Lock slider, right end'],
+  ['spreader', 1, 'Spreader ring (inside the lid)'],
+];
+const PIECES = ['left_riser', 'right_riser', 'tab_dividers'];
+const PIECE_NAMES = { left_riser: 'left divider and riser', right_riser: 'right divider and riser', tab_dividers: 'tabbed dividers' };
+
+const $ = (id) => document.getElementById(id);
+const debugMode = new URLSearchParams(location.search).has('debug');
+const debugEl = $('debug-log');
+if (debugMode) { debugEl.style.display = 'block'; $('btn-copy-log').style.display = 'block'; }
+const dbg = (m) => { if (debugMode) { debugEl.textContent += m + '\n'; debugEl.scrollTop = debugEl.scrollHeight; } };
+$('btn-copy-log').addEventListener('click', () => navigator.clipboard?.writeText(debugEl.textContent));
+
+const viewer = new Viewer({ canvas: $('preview'), backgroundColor: 0x0d1117, bedSize: 256 });
+const setStatus = (t, cls = '') => { $('status').textContent = t; $('status').className = cls; };
+
+// ── form ────────────────────────────────────────────────────────────────────
+for (const id of ['left_k', 'right_k']) {
+  $(id).innerHTML = '<option value="auto">auto</option>' + [...Array(17).keys()].map((k) => `<option value="${k}">groove ${k}</option>`).join('');
+}
+const params = new URLSearchParams(location.search);
+for (const id of ['player', 'action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'dividers', 'slack', 'left_k', 'right_k']) {
+  if (params.has(id)) $(id).value = params.get(id);
+}
+if (![...$('left_k').options].some((o) => o.value === $('left_k').value)) $('left_k').value = 'auto';
+if (![...$('right_k').options].some((o) => o.value === $('right_k').value)) $('right_k').value = 'auto';
+
+const num = (id) => Math.max(0, Math.min(120, parseInt($(id).value, 10) || 0));
+function readCounts() {
+  return { action: num('action'), bonus: num('bonus'), reaction: num('reaction'), special: num('special'), passive: num('passive') };
+}
+const cardThickness = () => Math.max(0.2, Math.min(2, parseFloat($('thickness').value) || 0.65));
+const planOpts = () => ({ card: cardThickness(), dividers: Math.max(0, Math.min(3, parseInt($('dividers').value, 10) || 0)),
+  slack: Math.max(0, Math.min(15, parseFloat($('slack').value) || 0)) });
+function currentPlan() {
+  const counts = readCounts();
+  const opts = planOpts();
+  const plan = planBox(counts, opts);
+  const pick = (id, column, front, back, col) => {
+    const v = $(id).value;
+    return v === 'auto' ? column : columnAt(parseInt(v, 10), front, back, opts, col);
+  };
+  return {
+    counts,
+    left: pick('left_k', plan.left, counts.action, counts.reaction, 0),
+    right: pick('right_k', plan.right, counts.bonus, plan.other, 1),
+    other: plan.other,
+  };
+}
+function describe(col, front, back, frontName, backName, frontN, backN) {
+  const warn = (spare) => (spare < 0 ? ` <span class="warn">(${-spare} cards too many!)</span>` : ` (room for ${spare} more)`);
+  return `<b>${frontName}</b> in front: ${col.front_mm.toFixed(0)} mm${warn(col.front_spare)}<br>` +
+         `<b>${backName}</b> behind: ${col.back_mm.toFixed(0)} mm${warn(col.back_spare)}<br>groove <b>${col.k}</b>`;
+}
+function showPlan() {
+  const p = currentPlan();
+  $('result').innerHTML =
+    `<b>Left column</b><br>${describe(p.left, 0, 0, 'Action', 'Reaction')}<br><br>` +
+    `<b>Right column</b><br>${describe(p.right, 0, 0, 'Bonus', 'Other')}<br><br>` +
+    `<span class="note">Space = ${cardThickness().toFixed(2)} mm per card, plus ${planOpts().dividers} tabbed divider(s) and ${planOpts().slack} mm of play in each compartment.</span>`;
+  return p;
+}
+
+// ── rendering (openscad-wasm in a worker; only the small per-player pieces) ─────────
+const results = {};               // piece -> { key, parts }
+let queue = [], busy = null, wanted = null;
+const failed = new Map();         // piece -> key of the render that failed; no automatic retry
+let worker = null;
+let workerErrors = 0;              // in a row, without a render in between
+function makeWorker() {
+  const w = new Worker(WORKER_URL, { type: 'module' });
+  w.onerror = (e) => {
+    dbg('WORKER ERROR ' + (e.message || JSON.stringify(e)));
+    if (busy) failed.set(busy.piece, busy.key);
+    busy = null;
+    w.terminate();
+    workerErrors++;
+    worker = workerErrors <= 2 ? makeWorker() : null;   // then wait for the retry button
+    schedule();
+    setStatus(worker ? 'Worker error: click retry (add ?debug to the URL for details)'
+                     : 'The renderer could not start: click retry (add ?debug to the URL for details)', 'error');
+  };
+  w.onmessage = handleMessage;
+  return w;
+}
+// the downloads only ever hand out a piece that matches the plan on screen
+function invalidate() {
+  $('btn-download').disabled = true; $('btn-zip').disabled = true;
+  for (const piece of PIECES) $(`dl-${piece}`).disabled = true;
+}
+function snap(pieces) {
+  const plan = wanted, pieceResults = {};
+  for (const piece of pieces) {
+    const r = results[piece];
+    if (!plan || !r || r.key !== keyFor(piece, plan)) return null;
+    pieceResults[piece] = r;
+  }
+  return { plan, player: playerName(), playerRaw: $('player').value.trim(), pieces: pieceResults };
+}
+
+function keyFor(piece, p) {
+  return piece === 'left_riser' ? `l${p.left.k}` : piece === 'right_riser' ? `r${p.right.k}` : 'tabs';
+}
+function schedule() {
+  const p = showPlan();
+  wanted = p;
+  queue = PIECES.filter((piece) => results[piece]?.key !== keyFor(piece, p) && failed.get(piece) !== keyFor(piece, p));
+  for (const piece of PIECES) {
+    $(`dl-${piece}`).disabled = results[piece]?.key !== keyFor(piece, p);
+  }
+  $('btn-zip').disabled = PIECES.some((piece) => results[piece]?.key !== keyFor(piece, p));
+  $('btn-retry').style.display = (!worker || PIECES.some((piece) => failed.get(piece) === keyFor(piece, p))) ? 'inline' : 'none';
+  showView();
+  pump();
+}
+function pump() {
+  if (busy || !queue.length || !worker) return;
+  // render what is on screen first
+  const view = currentView();
+  queue.sort((a, b) => (a === view ? -1 : b === view ? 1 : 0));
+  const piece = queue.shift();
+  const p = wanted;
+  busy = { piece, key: keyFor(piece, p) };
+  setStatus(`Rendering ${PIECE_NAMES[piece]}…`, 'busy');
+  worker.postMessage({
+    type: 'render',
+    entryUrl: SCAD_URL,
+    entryFsPath: SCAD_FS_PATH,
+    files: [],
+    values: { piece, left_k: p.left.k, right_k: p.right.k },
+    textGlyphs: {
+      enabled: piece === 'tab_dividers',
+      strings: ['SPELLS', 'WEAPONS', 'FEATURES'],
+      fontSize: 2.6,
+    },
+    timeoutSec: 180,
+  });
+}
+function handleMessage({ data }) {
+  if (data.type === 'log') { dbg(data.text); return; }
+  if (!busy) return;
+  const done = busy;
+  if (data.type === 'result') {
+    results[done.piece] = { key: done.key, parts: data.parts };
+    busy = null;
+    workerErrors = 0;
+    if (done.piece === currentView()) showView();
+    schedule();
+    if (!queue.length && !busy) setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
+  } else if (data.type === 'error') {
+    dbg('[error] ' + data.message);
+    failed.set(done.piece, done.key);
+    busy = null;
+    schedule();                       // carry on with the other pieces; this one waits for retry
+    setStatus('Error: ' + data.message + ' (click retry)', 'error');
+  }
+}
+worker = makeWorker();
+$('btn-retry').addEventListener('click', () => { failed.clear(); workerErrors = 0; if (!worker) worker = makeWorker(); schedule(); });
+
+// ── view and downloads ──────────────────────────────────────────────────────────
+function currentView() { return document.querySelector('input[name="view"]:checked').value; }
+function showView() {
+  const piece = currentView(), r = results[piece];
+  if (r && wanted && r.key === keyFor(piece, wanted)) { viewer.loadParts(r.parts); $('btn-download').disabled = false; }
+  else $('btn-download').disabled = true;
+  for (const opt of document.querySelectorAll('.mode-option')) opt.classList.toggle('active', opt.querySelector('input').checked);
+}
+const playerName = () => ($('player').value.trim().replace(/[^A-Za-z0-9_-]+/g, '-') || 'player').toLowerCase();
+// everything below reads the snapshot s, never the live page state
+function pieceFile(piece, s) {
+  const p = s.plan;
+  return piece === 'left_riser' ? `${s.player}_left_column_k${p.left.k}.stl`
+       : piece === 'right_riser' ? `${s.player}_right_column_k${p.right.k}.stl`
+       : 'tab_dividers_set.stl';
+}
+function stlText(piece, s) {
+  const positions = offToTrianglePositions(s.pieces[piece].parts[0].off);
+  return trianglesToStl(positions, pieceFile(piece, s).replace(/\.stl$/, ''));
+}
+function save(blob, name) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function savePiece(piece) {
+  const s = snap([piece]);
+  if (s) save(new Blob([stlText(piece, s)], { type: 'model/stl' }), pieceFile(piece, s));
+}
+$('btn-download').addEventListener('click', () => savePiece(currentView()));
+for (const piece of PIECES) $(`dl-${piece}`).addEventListener('click', () => savePiece(piece));
+
+$('fixed-parts').innerHTML = FIXED.map(([id, qty, name]) =>
+  `<tr><td class="qty">${qty}×</td><td>${name}</td><td><a href="./pregen/${id}.stl" download>download</a></td></tr>`).join('');
+
+$('btn-zip').addEventListener('click', async () => {
+  const s = snap(PIECES);             // before the first await: a change while fetching cannot mix versions
+  if (!s) { setStatus('Wait for the renders to finish, then try again', 'busy'); return; }
+  setStatus('Packing the zip…', 'busy');
+  const files = {};
+  for (const piece of PIECES) files[pieceFile(piece, s)] = strToU8(stlText(piece, s));
+  for (const [id] of FIXED) files[`${id}.stl`] = new Uint8Array(await (await fetch(`./pregen/${id}.stl`)).arrayBuffer());
+  const p = s.plan;
+  files['README.txt'] = strToU8([
+    `Card box for ${s.playerRaw || 'this player'}`,
+    '',
+    'Print in PCTG, 0.2 mm layers, no supports, as the files are oriented.',
+    ...FIXED.map(([id, qty]) => `${qty}x ${id}.stl`),
+    `1x ${pieceFile('left_riser', s)}  (left column, groove ${p.left.k})`,
+    `1x ${pieceFile('right_riser', s)}  (right column, groove ${p.right.k})`,
+    `4x ${pieceFile('tab_dividers', s)}  (optional, one set each)`,
+    '',
+    'Assembly: join the base halves at the puzzle knobs, fold the walls up, slide the insert down.',
+    'Drop the two divider-and-riser pieces into their grooves. Lid: join halves with the strips,',
+    'fold, add the four clips, put the spreader ring inside, fit the sliders (push to the back to lock).',
+  ].join('\n'));
+  save(new Blob([zipSync(files)], { type: 'application/zip' }), `card-box-${s.player}.zip`);
+  setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
+});
+
+// ── boot ────────────────────────────────────────────────────────────────────────
+let timer = null;
+// wanted follows the form at once, so a download can never match a plan that is no longer shown;
+// only the start of the renders waits for typing to pause
+const later = () => { invalidate(); wanted = showPlan(); clearTimeout(timer); timer = setTimeout(schedule, 500); };
+for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'dividers', 'slack', 'left_k', 'right_k']) $(id).addEventListener('input', later);
+$('player').addEventListener('input', () => {});
+document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
+window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted, worker: () => worker };
+setStatus('Loading OpenSCAD WASM (~14 MB, cached after first visit)…', 'busy');
+schedule();
+showView();
+</script>
+
+</body>
+</html>

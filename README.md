@@ -265,3 +265,33 @@ Renovate has a built-in manager for, since there's no manifest backing
 them — the site is deliberately zero-build-step static files). PRs from it
 aren't auto-merged; the test suite above gates them, but a version bump is
 still worth a human glance before merging.
+
+### card_box
+
+`designs/card_box/` — a folding box for each player's sleeved cards (D&D 2024),
+sorted into four compartments by what the cards cost to use: action, bonus
+action, reaction, other. The character card stands upfront. Printed flat in PCTG
+without supports; the walls are thin living hinges, the corners lock with an
+insert (base) and outside clips (lid), and two hooked sliders lock the lid.
+
+- `box_v2.scad` is the whole box, one `part` per printable file.
+- `riser_pieces.scad` is the only part that changes per player: a divider wall
+  with a riser behind it, one per column. Groove `k` puts the divider `6 + 3 k`
+  mm from the front, so there are 34 sizes in all.
+- `preview/` is the live page. Enter a player's cards per trigger and it picks the
+  grooves, renders the two risers and the tabbed dividers in the browser, and
+  offers the whole box as one zip. `preview/pregen/` holds the fixed parts,
+  rendered with desktop OpenSCAD (`generate.sh`).
+
+Link to the page with the counts in the URL, for example (from another tool such
+as a Foundry module):
+
+```
+https://thefehr.github.io/ttrpg-prints/designs/card_box/preview/preview.html?player=Esha&action=45&bonus=4&reaction=1&special=2&passive=21
+```
+
+`thickness` (mm per card as the player has it, default 0.65 for a sleeved card), `dividers`
+(tabbed dividers per compartment, default 3) and `slack` (mm of play per compartment, default 3)
+change the auto-pick; `left_k` and `right_k` (0 to 16) pick the grooves by hand.
+`node designs/card_box/preview/plan.test.mjs` checks the sizing rules.
+

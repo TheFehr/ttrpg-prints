@@ -161,6 +161,20 @@ const DESIGNS = [
     paperUrl: 'https://whimsymachinegames.com/letter-generator/',
     thumb: 'designs/spell_tiles/preview/pregen/english-pocket.stl',
   },
+  {
+    id: 'card_box',
+    name: 'Card Box',
+    game: 'D&D 2024',
+    audience: 'Players',
+    printType: ['Single-material'],
+    blurb: "A folding box for each player's sleeved cards, sorted by what they cost " +
+      "to use (action, bonus action, reaction, other), with the character card " +
+      "standing upfront. Enter how many cards a player has per trigger and it " +
+      "sizes the two divider-and-riser pieces; the rest of the box is the same " +
+      "for everyone, and the whole set downloads as one zip. PCTG, no supports.",
+    previewUrl: 'designs/card_box/preview/preview.html',
+    thumb: 'designs/card_box/preview/pregen/insert.stl',
+  },
 ];
 
 // ── Filters ──────────────────────────────────────────────────────────────
@@ -247,8 +261,8 @@ function renderCards() {
       <p class="blurb">${d.blurb}</p>
       <div class="links">
         <a class="primary" href="${d.previewUrl}">Preview &amp; customize →</a>
-        <a href="${d.buyUrl}" target="_blank" rel="noopener">Buy ${d.game} (PDF) →</a>
-        <a href="${d.paperUrl}" target="_blank" rel="noopener">Free print-at-home paper tiles →</a>
+        ${d.buyUrl ? `<a href="${d.buyUrl}" target="_blank" rel="noopener">Buy ${d.game} (PDF) →</a>` : ''}
+        ${d.paperUrl ? `<a href="${d.paperUrl}" target="_blank" rel="noopener">Free print-at-home paper tiles →</a>` : ''}
       </div>
     `;
     card.appendChild(body);
