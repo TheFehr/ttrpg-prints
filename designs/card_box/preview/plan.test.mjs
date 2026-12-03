@@ -15,4 +15,10 @@ for (const [name, [counts, left, right]] of Object.entries(decks)) {
   assert.equal(p.right.k, right, `${name} right`);
   assert.ok(p.left.front_spare >= 0 && p.left.back_spare >= 0 && p.right.front_spare >= 0 && p.right.back_spare >= 0, `${name} fits`);
 }
-console.log('planner agrees with plan_splits.py for all five decks');
+// thinner cards (unsleeved paper) leave more room, thicker ones less
+const sariel = decks.Sariel[0];
+const thin = planBox(sariel, { card: 0.45 }), thick = planBox(sariel, { card: 0.9 });
+assert.ok(thin.left.front_spare > planBox(sariel).left.front_spare, 'thin cards leave more room');
+assert.ok(thick.left.front_spare < planBox(sariel).left.front_spare, 'thick cards leave less');
+assert.equal(planBox(sariel, { card: 0.65 }).left.k, 14);
+console.log('planner agrees with plan_splits.py for all five decks, and follows the card thickness');

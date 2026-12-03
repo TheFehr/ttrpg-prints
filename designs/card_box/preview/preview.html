@@ -233,6 +233,9 @@
       <div class="row"><label for="reaction">Reaction</label><input type="number" id="reaction" min="0" max="120" value="3"></div>
       <div class="row"><label for="special">Special</label><input type="number" id="special" min="0" max="120" value="3"></div>
       <div class="row"><label for="passive">Passive</label><input type="number" id="passive" min="0" max="120" value="15"></div>
+      <div class="row"><label for="thickness">mm per card</label><input type="number" id="thickness" min="0.2" max="2" step="0.05" value="0.65"></div>
+      <div class="note">How thick one card is in its sleeve: 0.65 is an estimate for a folded card in a sleeve.
+        Stack ten and divide, or use a smaller number for cards without sleeves.</div>
       <div class="note">Special and Passive share the "Other" compartment. Link here from Foundry with
         <code>?player=Esha&amp;action=45&amp;bonus=4&amp;reaction=1&amp;special=2&amp;passive=21</code>.</div>
     </div>
@@ -328,7 +331,7 @@ for (const id of ['left_k', 'right_k']) {
   $(id).innerHTML = '<option value="auto">auto</option>' + [...Array(17).keys()].map((k) => `<option value="${k}">groove ${k}</option>`).join('');
 }
 const params = new URLSearchParams(location.search);
-for (const id of ['player', 'action', 'bonus', 'reaction', 'special', 'passive', 'left_k', 'right_k']) {
+for (const id of ['player', 'action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'left_k', 'right_k']) {
   if (params.has(id)) $(id).value = params.get(id);
 }
 if (![...$('left_k').options].some((o) => o.value === $('left_k').value)) $('left_k').value = 'auto';
@@ -338,12 +341,14 @@ const num = (id) => Math.max(0, Math.min(120, parseInt($(id).value, 10) || 0));
 function readCounts() {
   return { action: num('action'), bonus: num('bonus'), reaction: num('reaction'), special: num('special'), passive: num('passive') };
 }
+const cardThickness = () => Math.max(0.2, Math.min(2, parseFloat($('thickness').value) || 0.65));
 function currentPlan() {
   const counts = readCounts();
-  const plan = planBox(counts);
+  const card = cardThickness();
+  const plan = planBox(counts, { card });
   const pick = (id, column, front, back) => {
     const v = $(id).value;
-    return v === 'auto' ? column : columnAt(parseInt(v, 10), front, back);
+    return v === 'auto' ? column : columnAt(parseInt(v, 10), front, back, card);
   };
   return {
     counts,
@@ -362,7 +367,7 @@ function showPlan() {
   $('result').innerHTML =
     `<b>Left column</b><br>${describe(p.left, 0, 0, 'Action', 'Reaction')}<br><br>` +
     `<b>Right column</b><br>${describe(p.right, 0, 0, 'Bonus', 'Other')}<br><br>` +
-    `<span class="note">Space = 0.65 mm per sleeved card plus tabbed dividers and 3 mm of play. Measure ten sleeved cards to check.</span>`;
+    `<span class="note">Space = ${cardThickness().toFixed(2)} mm per card, plus three tabbed dividers and 3 mm of play per compartment.</span>`;
   return p;
 }
 
@@ -486,7 +491,7 @@ $('btn-zip').addEventListener('click', async () => {
 // ── boot ────────────────────────────────────────────────────────────────────────
 let timer = null;
 const later = () => { clearTimeout(timer); timer = setTimeout(schedule, 500); showPlan(); };
-for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'left_k', 'right_k']) $(id).addEventListener('input', later);
+for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'left_k', 'right_k']) $(id).addEventListener('input', later);
 $('player').addEventListener('input', () => {});
 document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
 window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted };
