@@ -382,6 +382,7 @@ const results = {};               // piece -> { key, parts }
 let queue = [], busy = null, wanted = null;
 const failed = new Map();         // piece -> key of the render that failed; no automatic retry
 let worker = null;
+let workerErrors = 0;              // in a row, without a render in between
 function makeWorker() {
   const w = new Worker(WORKER_URL, { type: 'module' });
   w.onerror = (e) => {
@@ -389,9 +390,11 @@ function makeWorker() {
     if (busy) failed.set(busy.piece, busy.key);
     busy = null;
     w.terminate();
-    worker = makeWorker();          // the old worker may be dead
+    workerErrors++;
+    worker = workerErrors <= 2 ? makeWorker() : null;   // then wait for the retry button
     schedule();
-    setStatus('Worker error: click retry (add ?debug to the URL for details)', 'error');
+    setStatus(worker ? 'Worker error: click retry (add ?debug to the URL for details)'
+                     : 'The renderer could not start: click retry (add ?debug to the URL for details)', 'error');
   };
   w.onmessage = handleMessage;
   return w;
@@ -422,12 +425,12 @@ function schedule() {
     $(`dl-${piece}`).disabled = results[piece]?.key !== keyFor(piece, p);
   }
   $('btn-zip').disabled = PIECES.some((piece) => results[piece]?.key !== keyFor(piece, p));
-  $('btn-retry').style.display = PIECES.some((piece) => failed.get(piece) === keyFor(piece, p)) ? 'inline' : 'none';
+  $('btn-retry').style.display = (!worker || PIECES.some((piece) => failed.get(piece) === keyFor(piece, p))) ? 'inline' : 'none';
   showView();
   pump();
 }
 function pump() {
-  if (busy || !queue.length) return;
+  if (busy || !queue.length || !worker) return;
   // render what is on screen first
   const view = currentView();
   queue.sort((a, b) => (a === view ? -1 : b === view ? 1 : 0));
@@ -456,6 +459,7 @@ function handleMessage({ data }) {
   if (data.type === 'result') {
     results[done.piece] = { key: done.key, parts: data.parts };
     busy = null;
+    workerErrors = 0;
     if (done.piece === currentView()) showView();
     schedule();
     if (!queue.length && !busy) setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
@@ -468,7 +472,7 @@ function handleMessage({ data }) {
   }
 }
 worker = makeWorker();
-$('btn-retry').addEventListener('click', () => { failed.clear(); schedule(); });
+$('btn-retry').addEventListener('click', () => { failed.clear(); workerErrors = 0; if (!worker) worker = makeWorker(); schedule(); });
 
 // ── view and downloads ──────────────────────────────────────────────────────────
 function currentView() { return document.querySelector('input[name="view"]:checked').value; }
@@ -532,7 +536,9 @@ $('btn-zip').addEventListener('click', async () => {
 
 // ── boot ────────────────────────────────────────────────────────────────────────
 let timer = null;
-const later = () => { invalidate(); clearTimeout(timer); timer = setTimeout(schedule, 500); showPlan(); };
+// wanted follows the form at once, so a download can never match a plan that is no longer shown;
+// only the start of the renders waits for typing to pause
+const later = () => { invalidate(); wanted = showPlan(); clearTimeout(timer); timer = setTimeout(schedule, 500); };
 for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'dividers', 'slack', 'left_k', 'right_k']) $(id).addEventListener('input', later);
 $('player').addEventListener('input', () => {});
 document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
