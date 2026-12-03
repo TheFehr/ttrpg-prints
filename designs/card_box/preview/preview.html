@@ -293,6 +293,7 @@
     <button id="btn-copy-log" style="display:none" title="Copy debug log">Copy</button>
     <div class="viewer-footer">
       <span id="status">Loading…</span>
+      <button id="btn-retry" style="display:none;pointer-events:all;margin-left:8px;background:#30363d;color:#e6edf3;border:none;border-radius:5px;padding:4px 10px;cursor:pointer">retry</button>
       <button id="btn-download" disabled>⬇ Download this piece</button>
     </div>
   </div>
@@ -351,14 +352,14 @@ function currentPlan() {
   const counts = readCounts();
   const opts = planOpts();
   const plan = planBox(counts, opts);
-  const pick = (id, column, front, back) => {
+  const pick = (id, column, front, back, col) => {
     const v = $(id).value;
-    return v === 'auto' ? column : columnAt(parseInt(v, 10), front, back, opts);
+    return v === 'auto' ? column : columnAt(parseInt(v, 10), front, back, opts, col);
   };
   return {
     counts,
-    left: pick('left_k', plan.left, counts.action, counts.reaction),
-    right: pick('right_k', plan.right, counts.bonus, plan.other),
+    left: pick('left_k', plan.left, counts.action, counts.reaction, 0),
+    right: pick('right_k', plan.right, counts.bonus, plan.other, 1),
     other: plan.other,
   };
 }
@@ -377,10 +378,38 @@ function showPlan() {
 }
 
 // ── rendering (openscad-wasm in a worker; only the small per-player pieces) ─────────
-const worker = new Worker(WORKER_URL, { type: 'module' });
-worker.onerror = (e) => { dbg('WORKER ERROR ' + (e.message || JSON.stringify(e))); setStatus('Worker error — add ?debug to the URL', 'error'); };
 const results = {};               // piece -> { key, parts }
 let queue = [], busy = null, wanted = null;
+const failed = new Map();         // piece -> key of the render that failed; no automatic retry
+let worker = null;
+function makeWorker() {
+  const w = new Worker(WORKER_URL, { type: 'module' });
+  w.onerror = (e) => {
+    dbg('WORKER ERROR ' + (e.message || JSON.stringify(e)));
+    if (busy) failed.set(busy.piece, busy.key);
+    busy = null;
+    w.terminate();
+    worker = makeWorker();          // the old worker may be dead
+    schedule();
+    setStatus('Worker error: click retry (add ?debug to the URL for details)', 'error');
+  };
+  w.onmessage = handleMessage;
+  return w;
+}
+// the downloads only ever hand out a piece that matches the plan on screen
+function invalidate() {
+  $('btn-download').disabled = true; $('btn-zip').disabled = true;
+  for (const piece of PIECES) $(`dl-${piece}`).disabled = true;
+}
+function snap(pieces) {
+  const plan = wanted, pieceResults = {};
+  for (const piece of pieces) {
+    const r = results[piece];
+    if (!plan || !r || r.key !== keyFor(piece, plan)) return null;
+    pieceResults[piece] = r;
+  }
+  return { plan, player: playerName(), playerRaw: $('player').value.trim(), pieces: pieceResults };
+}
 
 function keyFor(piece, p) {
   return piece === 'left_riser' ? `l${p.left.k}` : piece === 'right_riser' ? `r${p.right.k}` : 'tabs';
@@ -388,11 +417,13 @@ function keyFor(piece, p) {
 function schedule() {
   const p = showPlan();
   wanted = p;
-  queue = PIECES.filter((piece) => results[piece]?.key !== keyFor(piece, p));
+  queue = PIECES.filter((piece) => results[piece]?.key !== keyFor(piece, p) && failed.get(piece) !== keyFor(piece, p));
   for (const piece of PIECES) {
     $(`dl-${piece}`).disabled = results[piece]?.key !== keyFor(piece, p);
   }
-  $('btn-zip').disabled = queue.length > 0 || busy !== null;
+  $('btn-zip').disabled = PIECES.some((piece) => results[piece]?.key !== keyFor(piece, p));
+  $('btn-retry').style.display = PIECES.some((piece) => failed.get(piece) === keyFor(piece, p)) ? 'inline' : 'none';
+  showView();
   pump();
 }
 function pump() {
@@ -418,7 +449,7 @@ function pump() {
     timeoutSec: 180,
   });
 }
-worker.onmessage = ({ data }) => {
+function handleMessage({ data }) {
   if (data.type === 'log') { dbg(data.text); return; }
   if (!busy) return;
   const done = busy;
@@ -430,10 +461,14 @@ worker.onmessage = ({ data }) => {
     if (!queue.length && !busy) setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
   } else if (data.type === 'error') {
     dbg('[error] ' + data.message);
-    setStatus('Error: ' + data.message, 'error');
+    failed.set(done.piece, done.key);
     busy = null;
+    schedule();                       // carry on with the other pieces; this one waits for retry
+    setStatus('Error: ' + data.message + ' (click retry)', 'error');
   }
-};
+}
+worker = makeWorker();
+$('btn-retry').addEventListener('click', () => { failed.clear(); schedule(); });
 
 // ── view and downloads ──────────────────────────────────────────────────────────
 function currentView() { return document.querySelector('input[name="view"]:checked').value; }
@@ -444,62 +479,64 @@ function showView() {
   for (const opt of document.querySelectorAll('.mode-option')) opt.classList.toggle('active', opt.querySelector('input').checked);
 }
 const playerName = () => ($('player').value.trim().replace(/[^A-Za-z0-9_-]+/g, '-') || 'player').toLowerCase();
-function pieceFile(piece) {
-  const p = wanted;
-  return piece === 'left_riser' ? `${playerName()}_left_column_k${p.left.k}.stl`
-       : piece === 'right_riser' ? `${playerName()}_right_column_k${p.right.k}.stl`
+// everything below reads the snapshot s, never the live page state
+function pieceFile(piece, s) {
+  const p = s.plan;
+  return piece === 'left_riser' ? `${s.player}_left_column_k${p.left.k}.stl`
+       : piece === 'right_riser' ? `${s.player}_right_column_k${p.right.k}.stl`
        : 'tab_dividers_set.stl';
 }
-function stlText(piece) {
-  const positions = offToTrianglePositions(results[piece].parts[0].off);
-  return trianglesToStl(positions, pieceFile(piece).replace(/\.stl$/, ''));
+function stlText(piece, s) {
+  const positions = offToTrianglePositions(s.pieces[piece].parts[0].off);
+  return trianglesToStl(positions, pieceFile(piece, s).replace(/\.stl$/, ''));
 }
 function save(blob, name) {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-$('btn-download').addEventListener('click', () => {
-  const piece = currentView();
-  if (results[piece]) save(new Blob([stlText(piece)], { type: 'model/stl' }), pieceFile(piece));
-});
-for (const piece of PIECES) {
-  $(`dl-${piece}`).addEventListener('click', () => save(new Blob([stlText(piece)], { type: 'model/stl' }), pieceFile(piece)));
+function savePiece(piece) {
+  const s = snap([piece]);
+  if (s) save(new Blob([stlText(piece, s)], { type: 'model/stl' }), pieceFile(piece, s));
 }
+$('btn-download').addEventListener('click', () => savePiece(currentView()));
+for (const piece of PIECES) $(`dl-${piece}`).addEventListener('click', () => savePiece(piece));
 
 $('fixed-parts').innerHTML = FIXED.map(([id, qty, name]) =>
   `<tr><td class="qty">${qty}×</td><td>${name}</td><td><a href="./pregen/${id}.stl" download>download</a></td></tr>`).join('');
 
 $('btn-zip').addEventListener('click', async () => {
+  const s = snap(PIECES);             // before the first await: a change while fetching cannot mix versions
+  if (!s) { setStatus('Wait for the renders to finish, then try again', 'busy'); return; }
   setStatus('Packing the zip…', 'busy');
   const files = {};
+  for (const piece of PIECES) files[pieceFile(piece, s)] = strToU8(stlText(piece, s));
   for (const [id] of FIXED) files[`${id}.stl`] = new Uint8Array(await (await fetch(`./pregen/${id}.stl`)).arrayBuffer());
-  for (const piece of PIECES) files[pieceFile(piece)] = strToU8(stlText(piece));
-  const p = wanted;
+  const p = s.plan;
   files['README.txt'] = strToU8([
-    `Card box for ${$('player').value.trim() || 'this player'}`,
+    `Card box for ${s.playerRaw || 'this player'}`,
     '',
     'Print in PCTG, 0.2 mm layers, no supports, as the files are oriented.',
     ...FIXED.map(([id, qty]) => `${qty}x ${id}.stl`),
-    `1x ${pieceFile('left_riser')}  (left column, groove ${p.left.k})`,
-    `1x ${pieceFile('right_riser')}  (right column, groove ${p.right.k})`,
-    `4x ${pieceFile('tab_dividers')}  (optional, one set each)`,
+    `1x ${pieceFile('left_riser', s)}  (left column, groove ${p.left.k})`,
+    `1x ${pieceFile('right_riser', s)}  (right column, groove ${p.right.k})`,
+    `4x ${pieceFile('tab_dividers', s)}  (optional, one set each)`,
     '',
     'Assembly: join the base halves at the puzzle knobs, fold the walls up, slide the insert down.',
     'Drop the two divider-and-riser pieces into their grooves. Lid: join halves with the strips,',
     'fold, add the four clips, put the spreader ring inside, fit the sliders (push to the back to lock).',
   ].join('\n'));
-  save(new Blob([zipSync(files)], { type: 'application/zip' }), `card-box-${playerName()}.zip`);
+  save(new Blob([zipSync(files)], { type: 'application/zip' }), `card-box-${s.player}.zip`);
   setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
 });
 
 // ── boot ────────────────────────────────────────────────────────────────────────
 let timer = null;
-const later = () => { clearTimeout(timer); timer = setTimeout(schedule, 500); showPlan(); };
+const later = () => { invalidate(); clearTimeout(timer); timer = setTimeout(schedule, 500); showPlan(); };
 for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'dividers', 'slack', 'left_k', 'right_k']) $(id).addEventListener('input', later);
 $('player').addEventListener('input', () => {});
 document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
-window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted };
+window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted, worker: () => worker };
 setStatus('Loading OpenSCAD WASM (~14 MB, cached after first visit)…', 'busy');
 schedule();
 showView();
