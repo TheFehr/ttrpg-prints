@@ -190,10 +190,11 @@
     .row { display: flex; gap: 8px; align-items: center; }
     .row label { flex: 1; font-size: 13px; }
     .row input[type=number], .row select, input[type=text] {
-      width: 76px; background: var(--surface); color: var(--text);
+      width: 76px; min-width: 76px; background: var(--surface); color: var(--text);
       border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px; font-size: 13px;
     }
     input[type=text] { width: 100%; }
+    .row select { width: 108px; }
     .result { font-size: 12px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border);
       border-radius: 6px; padding: 8px 10px; }
     .result b { color: var(--accent); }
@@ -258,8 +259,11 @@
 
     <div class="field">
       <div class="field-label">Preview</div>
+      <label class="row" id="lid-row"><input type="checkbox" id="lid" checked><span style="font-size:13px">Lid on (untick to see inside)</span></label>
       <div class="mode-options" id="view-options">
-        <label class="mode-option"><input type="radio" name="view" value="left_riser" checked>
+        <label class="mode-option"><input type="radio" name="view" value="box" checked>
+          <span><div class="mtitle">Whole box</div><div class="mdesc">Assembled, with this player's dividers. Download it with the zip below.</div></span></label>
+        <label class="mode-option"><input type="radio" name="view" value="left_riser">
           <span><div class="mtitle">Left divider and riser</div></span></label>
         <label class="mode-option"><input type="radio" name="view" value="right_riser">
           <span><div class="mtitle">Right divider and riser</div></span></label>
@@ -300,6 +304,8 @@
 </main>
 
 <script type="module">
+import * as THREE from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { Viewer, offToTrianglePositions, trianglesToStl } from 'openscad-customizer-web';
 import { zipSync, strToU8 } from 'fflate';
 import { planBox, columnAt, K_AUTO_MAX } from './plan.mjs';
@@ -318,7 +324,8 @@ const FIXED = [
   ['spreader', 1, 'Spreader ring (inside the lid)'],
 ];
 const PIECES = ['left_riser', 'right_riser', 'tab_dividers'];
-const PIECE_NAMES = { left_riser: 'left divider and riser', right_riser: 'right divider and riser', tab_dividers: 'tabbed dividers' };
+const VIEW_ONLY = ['assembled'];   // rendered for the whole-box view, not offered as a download
+const PIECE_NAMES = { left_riser: 'left divider and riser', right_riser: 'right divider and riser', tab_dividers: 'tabbed dividers', assembled: 'the dividers in the box' };
 
 const $ = (id) => document.getElementById(id);
 const debugMode = new URLSearchParams(location.search).has('debug');
@@ -415,12 +422,13 @@ function snap(pieces) {
 }
 
 function keyFor(piece, p) {
-  return piece === 'left_riser' ? `l${p.left.k}` : piece === 'right_riser' ? `r${p.right.k}` : 'tabs';
+  return piece === 'left_riser' ? `l${p.left.k}` : piece === 'right_riser' ? `r${p.right.k}`
+       : piece === 'assembled' ? `a${p.left.k}_${p.right.k}` : 'tabs';
 }
 function schedule() {
   const p = showPlan();
   wanted = p;
-  queue = PIECES.filter((piece) => results[piece]?.key !== keyFor(piece, p) && failed.get(piece) !== keyFor(piece, p));
+  queue = [...PIECES, ...VIEW_ONLY].filter((piece) => results[piece]?.key !== keyFor(piece, p) && failed.get(piece) !== keyFor(piece, p));
   for (const piece of PIECES) {
     $(`dl-${piece}`).disabled = results[piece]?.key !== keyFor(piece, p);
   }
@@ -432,7 +440,7 @@ function schedule() {
 function pump() {
   if (busy || !queue.length || !worker) return;
   // render what is on screen first
-  const view = currentView();
+  const view = currentView() === 'box' ? 'assembled' : currentView();
   queue.sort((a, b) => (a === view ? -1 : b === view ? 1 : 0));
   const piece = queue.shift();
   const p = wanted;
@@ -460,7 +468,7 @@ function handleMessage({ data }) {
     results[done.piece] = { key: done.key, parts: data.parts };
     busy = null;
     workerErrors = 0;
-    if (done.piece === currentView()) showView();
+    if (done.piece === currentView() || (done.piece === 'assembled' && currentView() === 'box')) showView();
     schedule();
     if (!queue.length && !busy) setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
   } else if (data.type === 'error') {
@@ -476,9 +484,49 @@ $('btn-retry').addEventListener('click', () => { failed.clear(); workerErrors = 
 
 // ── view and downloads ──────────────────────────────────────────────────────────
 function currentView() { return document.querySelector('input[name="view"]:checked').value; }
+// the whole box, in assembled position: the fixed parts are pre-rendered STLs in pregen/, the
+// dividers come from the live render of this player's grooves
+const ASM = [['asm_base', 0x3a6ea5, false], ['asm_insert', 0xc8c8c8, false], ['asm_lid', 0x9fb4cf, true],
+  ['asm_clips', 0xb02a2a, true], ['asm_strips', 0xb02a2a, true], ['asm_sliders', 0xe08a00, true],
+  ['asm_spreader', 0xe9967a, true]];
+let boxGroup = null, boxLoading = null, riserMesh = null;
+function loadBoxParts() {
+  boxLoading ??= (async () => {
+    const loader = new STLLoader();
+    boxGroup = new THREE.Group();
+    boxGroup.rotation.x = -Math.PI / 2;          // Z up -> Y up, as the library's viewer does
+    for (const [file, color, lid] of ASM) {
+      const geometry = await loader.loadAsync(`./pregen/${file}.stl`);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color, flatShading: true, side: THREE.DoubleSide }));
+      mesh.userData.lid = lid;
+      boxGroup.add(mesh);
+    }
+  })();
+  return boxLoading;
+}
+async function showBox() {
+  await loadBoxParts();
+  if (currentView() !== 'box') return;
+  const lidOn = $('lid').checked;
+  for (const m of boxGroup.children) if (m.userData.lid) m.visible = lidOn;
+  if (riserMesh) { boxGroup.remove(riserMesh); riserMesh.geometry.dispose(); riserMesh = null; }
+  const r = results.assembled;
+  if (r && wanted && r.key === keyFor('assembled', wanted)) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(offToTrianglePositions(r.parts[0].off)), 3));
+    geometry.computeVertexNormals();
+    riserMesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color: 0xd4a017, flatShading: true, side: THREE.DoubleSide }));
+    boxGroup.add(riserMesh);
+  }
+  viewer.presentObject(boxGroup);
+}
 function showView() {
   const piece = currentView(), r = results[piece];
-  if (r && wanted && r.key === keyFor(piece, wanted)) { viewer.loadParts(r.parts); $('btn-download').disabled = false; }
+  const box = piece === 'box';
+  $('lid-row').style.display = box ? 'flex' : 'none';
+  $('btn-download').style.visibility = box ? 'hidden' : 'visible';
+  if (box) { $('btn-download').disabled = true; showBox(); }
+  else if (r && wanted && r.key === keyFor(piece, wanted)) { viewer.loadParts(r.parts); $('btn-download').disabled = false; }
   else $('btn-download').disabled = true;
   for (const opt of document.querySelectorAll('.mode-option')) opt.classList.toggle('active', opt.querySelector('input').checked);
 }
@@ -542,6 +590,7 @@ const later = () => { invalidate(); wanted = showPlan(); clearTimeout(timer); ti
 for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thickness', 'dividers', 'slack', 'left_k', 'right_k']) $(id).addEventListener('input', later);
 $('player').addEventListener('input', () => {});
 document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
+$('lid').addEventListener('change', showView);
 window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted, worker: () => worker };
 setStatus('Loading OpenSCAD WASM (~14 MB, cached after first visit)…', 'busy');
 schedule();
