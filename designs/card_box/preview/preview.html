@@ -433,7 +433,7 @@ function schedule() {
     $(`dl-${piece}`).disabled = results[piece]?.key !== keyFor(piece, p);
   }
   $('btn-zip').disabled = PIECES.some((piece) => results[piece]?.key !== keyFor(piece, p));
-  $('btn-retry').style.display = (!worker || PIECES.some((piece) => failed.get(piece) === keyFor(piece, p))) ? 'inline' : 'none';
+  $('btn-retry').style.display = (!worker || boxFailed || [...PIECES, ...VIEW_ONLY].some((piece) => failed.get(piece) === keyFor(piece, p))) ? 'inline' : 'none';
   showView();
   pump();
 }
@@ -480,7 +480,7 @@ function handleMessage({ data }) {
   }
 }
 worker = makeWorker();
-$('btn-retry').addEventListener('click', () => { failed.clear(); workerErrors = 0; if (!worker) worker = makeWorker(); schedule(); });
+$('btn-retry').addEventListener('click', () => { failed.clear(); workerErrors = 0; boxFailed = false; if (!worker) worker = makeWorker(); schedule(); });
 
 // ── view and downloads ──────────────────────────────────────────────────────────
 function currentView() { return document.querySelector('input[name="view"]:checked').value; }
@@ -489,23 +489,38 @@ function currentView() { return document.querySelector('input[name="view"]:check
 const ASM = [['asm_base', 0x3a6ea5, false], ['asm_insert', 0xc8c8c8, false], ['asm_lid', 0x9fb4cf, true],
   ['asm_clips', 0xb02a2a, true], ['asm_strips', 0xb02a2a, true], ['asm_sliders', 0xe08a00, true],
   ['asm_spreader', 0xe9967a, true]];
-let boxGroup = null, boxLoading = null, riserMesh = null;
-function loadBoxParts() {
-  boxLoading ??= (async () => {
-    const loader = new STLLoader();
-    boxGroup = new THREE.Group();
-    boxGroup.rotation.x = -Math.PI / 2;          // Z up -> Y up, as the library's viewer does
-    for (const [file, color, lid] of ASM) {
-      const geometry = await loader.loadAsync(`./pregen/${file}.stl`);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color, flatShading: true, side: THREE.DoubleSide }));
-      mesh.userData.lid = lid;
-      boxGroup.add(mesh);
-    }
-  })();
-  return boxLoading;
+let boxGroup = null, riserMesh = null, boxFailed = false;
+const asmCache = new Map();          // file -> geometry promise; successes stay, failures are dropped
+function asmGeometry(file) {
+  if (!asmCache.has(file)) {
+    const loading = new STLLoader().loadAsync(`./pregen/${file}.stl`);
+    asmCache.set(file, loading);
+    loading.catch(() => asmCache.delete(file));
+  }
+  return asmCache.get(file);
+}
+async function loadBoxParts() {
+  const geometries = await Promise.all(ASM.map(([file]) => asmGeometry(file)));
+  if (boxGroup) return;
+  boxGroup = new THREE.Group();
+  boxGroup.rotation.x = -Math.PI / 2;          // Z up -> Y up, as the library's viewer does
+  ASM.forEach(([file, color, lid], i) => {
+    const mesh = new THREE.Mesh(geometries[i], new THREE.MeshPhongMaterial({ color, flatShading: true, side: THREE.DoubleSide }));
+    mesh.userData.lid = lid;
+    boxGroup.add(mesh);
+  });
 }
 async function showBox() {
-  await loadBoxParts();
+  try {
+    await loadBoxParts();
+  } catch (e) {
+    dbg('[box parts] ' + (e.message || e));
+    boxFailed = true;
+    $('btn-retry').style.display = 'inline';
+    setStatus('Could not load the box parts: click retry', 'error');
+    return;
+  }
+  boxFailed = false;
   if (currentView() !== 'box') return;
   const lidOn = $('lid').checked;
   for (const m of boxGroup.children) if (m.userData.lid) m.visible = lidOn;
@@ -518,6 +533,7 @@ async function showBox() {
     riserMesh = new THREE.Mesh(geometry, new THREE.MeshPhongMaterial({ color: 0xd4a017, flatShading: true, side: THREE.DoubleSide }));
     boxGroup.add(riserMesh);
   }
+  boxGroup.position.set(0, 0, 0);               // presentObject centres from where the group is now
   viewer.presentObject(boxGroup);
 }
 function showView() {
@@ -591,7 +607,7 @@ for (const id of ['action', 'bonus', 'reaction', 'special', 'passive', 'thicknes
 $('player').addEventListener('input', () => {});
 document.getElementById('view-options').addEventListener('change', () => { showView(); pump(); });
 $('lid').addEventListener('change', showView);
-window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted, worker: () => worker };
+window.__cardboxTest = { status: () => $('status').textContent, results, plan: () => wanted, worker: () => worker, box: () => boxGroup };
 setStatus('Loading OpenSCAD WASM (~14 MB, cached after first visit)…', 'busy');
 schedule();
 showView();
