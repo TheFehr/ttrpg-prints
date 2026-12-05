@@ -10,7 +10,7 @@
 
 /* [Piece] */
 // Which piece to produce.
-piece = "left_riser"; // [left_riser, right_riser, tab_dividers]
+piece = "left_riser"; // [left_riser, right_riser, tab_dividers, assembled]
 
 /* [Dividers] */
 // Groove of the left column's divider (Action in front, Reaction behind).
@@ -66,6 +66,25 @@ module tab_divider(k) {
     text(labels[k], size = 2.6, halign = "center", valign = "center", font = "Liberation Sans:style=Bold");
 }
 
-if (piece == "left_riser") riser_piece(0, left_k);
+// Both riser pieces where they stand in the box (for the whole-box view of the page).
+cav = 5.95; centre_t = 2.4; g_w = 1.5;
+function gy(c, k) = cav + 6 + 3 * k + c * 1.5;
+module riser_assembled(c, k) {
+  L = back_len(c, k);
+  bw = col_w - .4;
+  translate([c ? cav + col_w + centre_t - g_d + .15 : cav - g_d + .15, gy(c, k) + (g_w - d_t) / 2, floor_top]) {
+    difference() {
+      cube([plate_len, d_t, plate_h]);
+      translate([plate_len / 2, -1, plate_h]) rotate([-90, 0, 0]) cylinder(r = 9, h = d_t + 2);
+    }
+    translate([(plate_len - bw) / 2, d_t - .01, 0]) difference() {
+      cube([bw, L + .01, riser_h]);
+      translate([1.6, -.1, -.01]) cube([bw - 3.2, L + 1, riser_h - 1.6]);
+    }
+  }
+}
+
+if (piece == "assembled") { riser_assembled(0, left_k); riser_assembled(1, right_k); }
+else if (piece == "left_riser") riser_piece(0, left_k);
 else if (piece == "right_riser") riser_piece(1, right_k);
 else for (k = [0 : 2]) translate([k * (div_w + 5), 0, 0]) tab_divider(k);
