@@ -520,7 +520,10 @@ async function showBox() {
     setStatus('Could not load the box parts: click retry', 'error');
     return;
   }
-  boxFailed = false;
+  if (boxFailed) {                    // a retry worked: take the error text away, unless something else is wrong
+    boxFailed = false;
+    if (worker && !busy && !queue.length && !failed.size) setStatus('Ready — drag to rotate, scroll to zoom', 'ok');
+  }
   if (currentView() !== 'box') return;
   const lidOn = $('lid').checked;
   for (const m of boxGroup.children) if (m.userData.lid) m.visible = lidOn;
