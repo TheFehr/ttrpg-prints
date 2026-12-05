@@ -11,7 +11,7 @@
 use <lock_flat.scad>
 
 /* [Part] */
-part = "closed"; // [closed, exploded, base_left, base_right, insert, lid_left, lid_right, clip, wall_strip, top_strip, slider_left, slider_right, riser_left, riser_right, tab_divider, spreader, open]
+part = "closed"; // [closed, exploded, base_left, base_right, insert, lid_left, lid_right, clip, wall_strip, top_strip, slider_left, slider_right, riser_left, riser_right, tab_divider, spreader, open, asm_base, asm_insert, asm_lid, asm_clips, asm_strips, asm_sliders, asm_spreader, asm_risers]
 
 /* [Split] */
 // Box and frame never change. Only the divider-and-riser pieces do: pick the groove
@@ -459,3 +459,12 @@ else if (part == "wall_strip") translate([0, 0, strip_base + c_fit]) strip(Hl);
 else if (part == "top_strip") translate([0, 0, strip_base + c_fit]) strip(Ly);
 else if (part == "slider_left") flat_slider();
 else if (part == "slider_right") mirror([0, 1, 0]) flat_slider();
+// the same parts in assembled position, for the whole-box view of the live page
+else if (part == "asm_base") base_folded();
+else if (part == "asm_insert") insert();
+else if (part == "asm_lid") lid_folded();
+else if (part == "asm_clips") flip() clips_local();
+else if (part == "asm_strips") flip() strips_local();
+else if (part == "asm_sliders") { slider_at(lock); slider_at(lock, true); }
+else if (part == "asm_spreader") spreader();
+else if (part == "asm_risers") risers_assembled();

@@ -10,4 +10,9 @@ for part in base_left base_right insert lid_left lid_right clip wall_strip top_s
   openscad-nightly --backend=manifold --export-format binstl -D "part=\"$part\"" -o "$part.stl" "$SCAD"
   echo "$part"
 done
+# the same parts in assembled position, for the page's whole-box view
+for part in base insert lid clips strips sliders spreader; do
+  openscad-nightly --backend=manifold --export-format binstl -D "part=\"asm_$part\"" -o "asm_$part.stl" "$SCAD"
+  echo "asm_$part"
+done
 ls -la *.stl
